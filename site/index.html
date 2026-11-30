@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clawdping — Clawd pings you when Claude Code is done</title>
+<meta name="description" content="A tiny native macOS menu-bar app that tells you when Claude Code is done or needs you. Free, open source, 100% local.">
+<meta property="og:title" content="Clawdping">
+<meta property="og:description" content="Go do something else. Clawd will ping you when Claude Code is done.">
+<meta property="og:image" content="icon.png">
+<meta name="theme-color" content="#08070a">
+<link rel="icon" href="favicon.png">
+<script>
+  // Visiteur français : on masque les textes traduisibles jusqu'à la bascule (évite l'éclair en anglais).
+  try { if ((localStorage.getItem("lang") || navigator.language || "en").startsWith("fr")) document.documentElement.classList.add("i18n-wait"); } catch (e) {}
+</script>
+<style>
+  :root {
+    --bg: #08070a; --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.14);
+    --text: #f4efe9; --muted: rgba(244,239,233,.58); --dim: rgba(244,239,233,.38);
+    --orange: #d97757; --orange2: #ec8f6e; --green: #34c759; --red: #ff453a;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  button { font: inherit; color: inherit; }
+
+  /* ---------- Hero ---------- */
+  .frame { padding: 10px; }
+  .hero {
+    position: relative; overflow: hidden; border-radius: 28px; border: 1px solid var(--line);
+    background:
+      radial-gradient(1100px 650px at 8% -12%, rgba(132,104,140,.34), transparent 62%),
+      radial-gradient(900px 520px at 100% 0%, rgba(70,58,90,.18), transparent 60%),
+      #0d0a0a;
+  }
+  #stars { position: absolute; inset: 0; pointer-events: none; }
+
+  nav { position: relative; z-index: 5; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 22px 34px; }
+  .brand { display: flex; align-items: center; gap: 11px; font-weight: 650; font-size: 19px; letter-spacing: -.01em; text-decoration: none; }
+  .links { display: flex; gap: 34px; font-size: 15px; }
+  .links a { text-decoration: none; color: rgba(244,239,233,.82); transition: color .2s; }
+  .links a:hover { color: #fff; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 22px; border-radius: 999px; text-decoration: none; font-size: 15px; font-weight: 550; border: 0; cursor: pointer; transition: transform .2s, background .2s; }
+  .pill.dark { background: rgba(255,255,255,.06); border: 1px solid var(--line); }
+  .pill.dark:hover { background: rgba(255,255,255,.1); }
+  .pill.light { background: #fff; color: #120c0a; }
+  .pill.light:hover { transform: translateY(-1px); }
+  .lang { height: 32px; padding: 0 10px; border-radius: 8px; background: none; border: 1px solid var(--line); color: var(--muted); font: 12px var(--mono); cursor: pointer; }
+
+  .copy-block { position: relative; z-index: 4; text-align: center; padding: 40px 24px 0; }
+  h1 { margin: 0; font-size: clamp(44px, 7.2vw, 86px); line-height: 1.0; letter-spacing: -.04em; font-weight: 620; }
+  h1 span { color: var(--orange2); }
+  .lead { max-width: 480px; margin: 22px auto 30px; color: var(--muted); font-size: 17px; }
+  .cta-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .meta { margin-top: 14px; font-size: 13px; color: var(--dim); }
+
+  .stage { position: relative; height: 480px; perspective: 1100px; }
+  .planet {
+    position: absolute; left: 50%; top: 360px; width: max(1500px, 150vw); aspect-ratio: 1; border-radius: 50%; transform: translateX(-50%);
+    background: radial-gradient(ellipse 50% 9% at 50% 0%, #3b2319 0%, #171010 55%, #0d0a0a 100%);
+    box-shadow: 0 -1.5px 0 rgba(255,214,196,.6), 0 -50px 160px -40px rgba(217,119,87,.6);
+  }
+  .orb { position: absolute; left: 50%; bottom: 90px; width: 720px; height: 460px; transform: translateX(-50%); pointer-events: none;
+         background: radial-gradient(closest-side, rgba(217,119,87,.30), rgba(217,119,87,.08) 60%, transparent); }
+  .clawd { position: absolute; z-index: 2; left: 50%; bottom: 112px; width: clamp(220px, 30vw, 350px); transform: translateX(-50%); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  #tilt { position: relative; will-change: transform; }
+  #big { display: block; width: 100%; height: auto; overflow: visible; filter: drop-shadow(0 10px 30px rgba(217,119,87,.35)); }
+  .shadow { position: absolute; left: 12%; right: 12%; bottom: -14px; height: 16px; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.75), transparent); will-change: transform; }
+  .badge { position: absolute; right: -4%; top: -22%; width: 15%; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; color: #fff;
+           font: 800 clamp(16px, 2.2vw, 26px)/1 var(--sans); box-shadow: 0 0 0 4px #0d0a0a; transform: scale(0); transition: transform .35s cubic-bezier(.3,1.6,.5,1); }
+  .badge.on { transform: scale(1); }
+  .badge.red { background: var(--red); } .badge.green { background: var(--green); }
+
+  .glass { position: absolute; z-index: 3; width: 258px; padding: 16px 18px 18px; border-radius: 20px;
+           background: linear-gradient(160deg, rgba(255,255,255,.09), rgba(255,255,255,.025));
+           border: 1px solid rgba(255,255,255,.11); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+           box-shadow: 0 20px 50px -20px rgba(0,0,0,.6); will-change: transform; }
+  .glass .head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: rgba(244,239,233,.75); margin-bottom: 14px; }
+  .arrow { width: 26px; height: 26px; border-radius: 50%; background: #fff; display: grid; place-items: center; }
+  .card-l { left: calc(50% - 500px); top: 40px; }
+  .card-r { right: calc(50% - 500px); top: 180px; }
+  .bar-pill { display: inline-flex; align-items: center; gap: 9px; padding: 6px 12px 6px 10px; border-radius: 9px; background: rgba(0,0,0,.35); border: 1px solid var(--line); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .card-l .sub { margin-top: 12px; font-size: 12.5px; color: var(--dim); }
+  .big-num { font-size: 40px; font-weight: 620; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; transition: color .3s; white-space: nowrap; }
+  .task { margin-top: 6px; font-size: 13px; color: var(--muted); min-height: 20px; }
+  .track { margin-top: 14px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.1); overflow: hidden; }
+  .track i { display: block; height: 100%; width: 0; background: #fff; border-radius: 2px; transition: width .9s linear, background .3s; }
+
+  .hero-foot { position: absolute; z-index: 4; left: 26px; right: 26px; bottom: 20px; display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--dim); }
+  .sound { display: inline-flex; align-items: center; gap: 7px; background: rgba(0,0,0,.3); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; color: var(--muted); font-size: 12.5px; }
+  .sound.on { color: var(--text); border-color: rgba(217,119,87,.5); }
+
+  /* mini mascotte */
+  .mini-wrap { position: relative; display: inline-block; width: 27px; height: 15px; flex: none; }
+  .mini { width: 27px; height: 15px; display: block; }
+  .mini .lb { opacity: 0; }
+  .mini.walk .la { animation: legA 1s steps(1) infinite; }
+  .mini.walk .lb { animation: legB 1s steps(1) infinite; }
+  @keyframes legA { 0% { opacity: 1 } 50% { opacity: 0 } }
+  @keyframes legB { 0% { opacity: 0 } 50% { opacity: 1 } }
+  .mb { position: absolute; right: -6px; top: -6px; min-width: 12px; height: 12px; padding: 0 2px; border-radius: 6px; color: #fff; font: 800 8.5px/12px var(--sans); text-align: center; font-style: normal; box-shadow: 0 0 0 1.5px #1a1312; }
+  .mb.red { background: var(--red); } .mb.green { background: var(--green); }
+
+  /* ---------- Sections ---------- */
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 28px; }
+  section { padding: 120px 0 0; }
+  h2 { margin: 0 0 14px; font-size: clamp(32px, 4.4vw, 52px); line-height: 1.05; letter-spacing: -.035em; font-weight: 620; }
+  .intro { color: var(--muted); max-width: 520px; margin: 0 0 44px; font-size: 17px; }
+
+  .states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .state { border: 1px solid var(--line); border-radius: 22px; padding: 8px; background: linear-gradient(180deg, rgba(255,255,255,.035), transparent); }
+  .state .screen { height: 150px; border-radius: 16px; position: relative; overflow: hidden;
+                   background: radial-gradient(120% 120% at 50% 0%, #3d2a22, #140f0e 70%); }
+  .state .mbar { position: absolute; top: 0; left: 0; right: 0; height: 30px; background: rgba(20,14,12,.7); display: flex; justify-content: flex-end; align-items: center; padding: 0 12px; gap: 14px; font-size: 12.5px; }
+  .state .mbar .bar-pill { background: rgba(255,255,255,.08); border: 0; padding: 3px 8px; font-size: 12.5px; border-radius: 6px; }
+  .state .mbar .clock { color: rgba(255,255,255,.55); font-family: var(--mono); font-size: 11.5px; }
+  .state .txt { padding: 18px 14px 12px; }
+  .state h3 { margin: 0 0 6px; font-size: 18px; letter-spacing: -.01em; font-weight: 600; }
+  .state p { margin: 0; color: var(--muted); font-size: 15px; }
+  .play { margin-top: 14px; background: none; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px 5px 10px; font-size: 13px; color: var(--muted); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+  .play:hover { color: var(--text); border-color: var(--line2); }
+
+  .more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 56px; }
+  .more div { border-top: 1px solid var(--line2); padding-top: 18px; }
+  .more b { display: block; font-weight: 600; margin-bottom: 4px; }
+  .more span { color: var(--muted); font-size: 15px; }
+
+  .numbers { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
+  .numbers div { padding: 34px 28px; border-left: 1px solid var(--line); }
+  .numbers div:first-child { border-left: 0; }
+  .numbers b { display: block; font-size: clamp(40px, 5vw, 60px); font-weight: 620; letter-spacing: -.04em; line-height: 1; }
+  .numbers span { display: block; margin-top: 10px; color: var(--muted); font-size: 14.5px; }
+
+  .install { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: start; }
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+  .steps li { counter-increment: s; position: relative; padding: 0 0 30px 56px; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line2); display: grid; place-items: center; font: 600 14px var(--mono); color: var(--orange2); }
+  .steps li:not(:last-child)::after { content: ""; position: absolute; left: 17px; top: 42px; bottom: 6px; width: 1px; background: var(--line); }
+  .steps h3 { margin: 4px 0 6px; font-size: 18px; font-weight: 600; }
+  .steps p { margin: 0 0 6px; color: var(--muted); font-size: 15.5px; }
+  .steps b { color: var(--text); font-weight: 600; }
+  code { font-family: var(--mono); font-size: 13px; background: rgba(255,255,255,.06); border-radius: 6px; padding: 2px 6px; }
+  .term { position: relative; margin-top: 12px; background: #050404; border: 1px solid var(--line); border-radius: 12px; padding: 14px 70px 14px 16px; font: 13px/1.5 var(--mono); overflow-x: auto; white-space: nowrap; }
+  .term .p { color: var(--orange2); user-select: none; }
+  .copy { position: absolute; right: 8px; top: 10px; background: rgba(255,255,255,.07); border: 1px solid var(--line); color: var(--muted); border-radius: 7px; font-size: 12px; padding: 3px 9px; cursor: pointer; }
+
+  .mock { position: sticky; top: 30px; border-radius: 16px; border: 1px solid var(--line2); background: #1c1a1a; overflow: hidden; box-shadow: 0 40px 80px -30px #000; }
+  .mock .tb { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px; color: rgba(255,255,255,.75); font-weight: 600; }
+  .dots { display: flex; gap: 7px; margin-right: 10px; }
+  .dots i { width: 12px; height: 12px; border-radius: 50%; background: #3a3736; }
+  .mock .body { padding: 22px 22px 26px; }
+  .mock .grp { font-size: 13px; font-weight: 700; color: rgba(255,255,255,.85); margin: 0 0 8px 4px; }
+  .mock .box { background: #262323; border-radius: 10px; border: 1px solid rgba(255,255,255,.05); }
+  .mock .row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 14px; font-size: 13px; color: rgba(255,255,255,.85); }
+  .mock .row { flex-wrap: wrap; }
+  .mock .row > span:first-child { flex: 1 1 170px; min-width: 0; }
+  .mock .row > .muted:last-child { flex: none; white-space: nowrap; }
+  .mock .row + .row { border-top: 1px solid rgba(255,255,255,.06); }
+  .mock .muted { color: rgba(255,255,255,.4); }
+  .mock .btn { flex: none; background: #4a4646; border-radius: 6px; padding: 4px 12px; font-size: 13px; color: #fff; }
+  .mock .btn.hl { animation: ring 2s ease-in-out infinite; }
+  @keyframes ring { 0%,100% { box-shadow: 0 0 0 2px rgba(217,119,87,.9), 0 0 0 6px rgba(217,119,87,0) } 50% { box-shadow: 0 0 0 2px rgba(217,119,87,.9), 0 0 0 7px rgba(217,119,87,.25) } }
+  .why { margin-top: 18px; font-size: 14px; color: var(--dim); }
+  .why b { color: var(--muted); }
+
+  details { border-bottom: 1px solid var(--line); padding: 20px 0; }
+  details:first-of-type { border-top: 1px solid var(--line); }
+  summary { cursor: pointer; font-size: 18px; font-weight: 550; list-style: none; display: flex; justify-content: space-between; gap: 20px; }
+  summary::after { content: "+"; color: var(--dim); font-weight: 300; font-size: 24px; line-height: 1; transition: transform .2s; }
+  details[open] summary::after { transform: rotate(45deg); }
+  summary::-webkit-details-marker { display: none; }
+  details p { color: var(--muted); margin: 12px 0 0; max-width: 720px; }
+
+  .final { margin-top: 140px; text-align: center; padding: 90px 24px; border-radius: 28px; border: 1px solid var(--line);
+           background: radial-gradient(600px 300px at 50% 120%, rgba(217,119,87,.28), transparent 70%), #0d0a0a; }
+  .final .mini-wrap { transform: scale(2.4); margin-bottom: 40px; }
+  footer { text-align: center; color: var(--dim); font-size: 13.5px; padding: 40px 0 60px; }
+  footer a { color: var(--muted); }
+
+  @media (max-width: 1120px) { .glass { display: none; } }
+  @media (max-width: 980px) {
+    .links { display: none; } nav { grid-template-columns: 1fr auto; }
+    .states, .more, .install { grid-template-columns: 1fr; }
+    .numbers { grid-template-columns: 1fr 1fr; }
+    .numbers div:nth-child(3) { border-left: 0; }
+    .numbers div:nth-child(n+3) { border-top: 1px solid var(--line); }
+    .mock { position: static; }
+  }
+  @media (max-width: 560px) {
+    nav { padding: 18px 18px; } .actions .dark { display: none; }
+    .stage { height: 420px; } .planet { top: 320px; } .clawd { bottom: 100px; }
+    .hero-foot .hint { display: none; }
+  }
+</style>
+<style>
+  .i18n-wait [data-fr] { visibility: hidden; }
+  [data-fr] { transition: opacity .16s ease; }
+  .lang-swap [data-fr] { opacity: 0; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="hero" id="hero">
+    <canvas id="stars"></canvas>
+    <nav>
+      <a class="brand" href="#"><span class="mini-wrap" id="navMascot"></span>Clawdping</a>
+      <div class="links">
+        <a href="#states" data-fr="Comment ça marche">How it works</a>
+        <a href="#install" data-fr="Installer">Install</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/Akfavo/clawdping">GitHub</a>
+      </div>
+      <div class="actions">
+        <button class="lang" id="lang" aria-label="Language">FR</button>
+        <a class="pill light" href="https://github.com/Akfavo/clawdping/releases/latest/download/Clawdping.dmg" data-fr="Télécharger">Download</a>
+      </div>
+    </nav>
+
+    <div class="copy-block">
+      <h1 data-fr="Va faire autre chose.<br><span>Clawd te fera signe.</span>">Go do something else.<br><span>Clawd will ping you.</span></h1>
+      <p class="lead" data-fr="Une petite app native pour ta barre de menus. Elle te prévient dès qu'une tâche Claude Code est finie, échoue ou attend ta réponse.">A tiny native menu-bar app. It tells you the moment a Claude Code task is done, fails, or needs your answer.</p>
+      <div class="cta-row">
+        <a class="pill light" href="https://github.com/Akfavo/clawdping/releases/latest/download/Clawdping.dmg">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.6c0-2.5 2-3.7 2.1-3.8-1.2-1.7-3-1.9-3.6-2-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.8-1.1-2.9-4.1zM13.9 5c.7-.9 1.2-2 1.1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3-1.5z"/></svg>
+          <span data-fr="Télécharger pour macOS">Download for macOS</span></a>
+        <a class="pill dark" href="#install" data-fr="Comment l'installer">How to install</a>
+      </div>
+      <div class="meta" data-fr="Gratuit · open source · macOS 13+ · Apple Silicon et Intel · 1 Mo">Free · open source · macOS 13+ · Apple Silicon &amp; Intel · 1 MB</div>
+    </div>
+
+    <div class="stage" id="stage">
+      <div class="orb"></div>
+      <div class="planet"></div>
+
+      <div class="glass card-l" data-depth="1.2">
+        <div class="head"><span data-fr="Barre de menus">Menu bar</span><span class="arrow"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M3.5 8.5l5-5M4.5 3.5h4v4" stroke="#120c0a" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg></span></div>
+        <div class="bar-pill" id="lPill"></div>
+        <div class="sub" data-fr="Clique sur Clawd : la bonne session s'ouvre.">Click Clawd: the right session opens.</div>
+      </div>
+
+      <div class="glass card-r" data-depth="2">
+        <div class="head"><span>my-app</span><span class="arrow"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M3.5 8.5l5-5M4.5 3.5h4v4" stroke="#120c0a" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg></span></div>
+        <div class="big-num" id="rNum">4:12</div>
+        <div class="task" id="rTask"></div>
+        <div class="track"><i id="rBar"></i></div>
+      </div>
+
+      <div class="clawd" id="clawd" role="button" aria-label="Clawd">
+        <div id="tilt">
+          <svg id="big" viewBox="0 0 18 10" shape-rendering="crispEdges"></svg>
+          <div class="badge" id="badge"></div>
+        </div>
+        <div class="shadow" id="shadow"></div>
+      </div>
+    </div>
+
+    <div class="hero-foot">
+      <button class="sound" id="sound"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M2 6h3l4-3v10l-4-3H2z"/><path id="wave" d="M11 5.5c1 .8 1 4.2 0 5M12.8 3.8c2 1.7 2 6.7 0 8.4" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round" opacity=".35"/></svg><span id="soundTxt">Sound off</span></button>
+      <span class="hint" data-fr="Bouge ta souris. Clique sur Clawd.">Move your mouse. Click Clawd.</span>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <section id="states">
+    <h2 data-fr="Un coup d'œil suffit.">One glance is enough.</h2>
+    <p class="intro" data-fr="Clawd vit dans ta barre de menus et te dit où en est Claude, sur tous tes projets à la fois.">Clawd lives in your menu bar and tells you where Claude is at, across every project at once.</p>
+    <div class="states">
+      <div class="state">
+        <div class="screen"><div class="mbar"><span class="bar-pill" data-mini="think"><span data-fr="Réflexion · 12m">Thinking · 12m</span></span><span class="clock">9:41</span></div></div>
+        <div class="txt"><h3 data-fr="Ça travaille">Working</h3>
+          <p data-fr="Clawd marche tant que Claude bosse, avec l'outil en cours et la durée. Plusieurs sessions ? « 3 en cours ».">Clawd walks while Claude works, with the current tool and how long it's been. Several sessions? "3 running".</p></div>
+      </div>
+      <div class="state">
+        <div class="screen"><div class="mbar"><span class="bar-pill" data-mini="needs"><span data-fr="Attend ta réponse">Needs you</span></span><span class="clock">9:41</span></div></div>
+        <div class="txt"><h3 data-fr="T'attend">Needs you</h3>
+          <p data-fr="Claude attend une autorisation ou une réponse. Pastille rouge, notification, et ça passe avant tout le reste.">Claude is waiting for a permission or an answer. Red badge, a notification, and it jumps ahead of everything else.</p>
+          <button class="play" data-sound="waiting"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z" fill="currentColor"/></svg><span data-fr="Écouter">Hear it</span></button></div>
+      </div>
+      <div class="state">
+        <div class="screen"><div class="mbar"><span class="bar-pill" data-mini="done"><span data-fr="Terminé">Done</span></span><span class="clock">9:41</span></div></div>
+        <div class="txt"><h3 data-fr="Terminé">Done</h3>
+          <p data-fr="Les tâches finies que tu n'as pas encore vues. Orange si l'une a fini en erreur. Un clic et tu y es.">Finished tasks you haven't looked at yet. Orange if one failed. One click and you're there.</p>
+          <button class="play" data-sound="done"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z" fill="currentColor"/></svg><span data-fr="Écouter">Hear it</span></button></div>
+      </div>
+    </div>
+    <div class="more">
+      <div><b data-fr="La bonne session, en un clic">The right session, in one click</b><span data-fr="Clic gauche : ouvre la session qui t'attend dans l'app Claude, ou ramène ton terminal. Clic droit : toutes tes sessions.">Left click opens the session that needs you in the Claude app, or brings your terminal forward. Right click lists them all.</span></div>
+      <div><b data-fr="Silencieux quand tu regardes">Quiet when you're watching</b><span data-fr="Déjà sur Claude ? Pas de notification, juste un « Terminé » discret.">Already looking at Claude? No notification, just a quiet "Done".</span></div>
+      <div><b data-fr="App et terminal">App and terminal</b><span data-fr="L'app Claude et Claude Code dans le terminal, en même temps, tous projets confondus.">The Claude app and Claude Code in the terminal, at the same time, across all projects.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-fr="Léger, vraiment.">Light. Really.</h2>
+    <p class="intro" data-fr="Une app Swift native, pas un navigateur déguisé. Elle ne fait rien tant qu'il ne se passe rien.">Native Swift, not a browser in disguise. It does nothing until something happens.</p>
+    <div class="numbers">
+      <div><b>14 MB</b><span data-fr="de mémoire">of memory</span></div>
+      <div><b>0%</b><span data-fr="de CPU au repos">CPU at rest</span></div>
+      <div><b>6 ms</b><span data-fr="par appel de hook">per hook call</span></div>
+      <div><b>0</b><span data-fr="requête réseau">network requests</span></div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2 data-fr="Installé en 2 minutes.">Installed in 2 minutes.</h2>
+    <p class="intro" data-fr="macOS va râler une fois, c'est normal. Voici comment passer.">macOS will complain once. That's expected, here's how to get past it.</p>
+    <div class="install">
+      <ol class="steps">
+        <li><h3 data-fr="Glisse-la dans Applications">Drag it to Applications</h3>
+          <p data-fr="Ouvre <b>Clawdping.dmg</b> et glisse <b>Clawdping</b> sur le dossier <b>Applications</b>.">Open <b>Clawdping.dmg</b> and drag <b>Clawdping</b> onto the <b>Applications</b> folder.</p></li>
+        <li><h3 data-fr="Autorise-la une fois">Allow it once</h3>
+          <p data-fr="Au premier lancement, macOS dit qu'il ne peut pas la vérifier. Clique sur <b>Terminé</b>, puis ouvre <b>Réglages Système → Confidentialité et sécurité</b> et clique sur <b>Ouvrir quand même</b>.">On first launch, macOS says it can't verify the app. Click <b>Done</b>, then open <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</p>
+          <p data-fr="Ou, dans le Terminal :">Or, in Terminal:</p>
+          <div class="term"><span class="p">$ </span><span class="cmd">xattr -dr com.apple.quarantine /Applications/Clawdping.app</span><button class="copy">Copy</button></div></li>
+        <li><h3 data-fr="Installe les hooks">Install the hooks</h3>
+          <p data-fr="Clawdping propose de se brancher à Claude Code : clique sur <b>Installer</b>. <code>~/.claude/settings.json</code> est sauvegardé avant. Relance les sessions déjà ouvertes.">Clawdping offers to hook into Claude Code: click <b>Install</b>. <code>~/.claude/settings.json</code> is backed up first. Restart sessions that were already open.</p></li>
+      </ol>
+      <div>
+        <div class="mock" aria-hidden="true">
+          <div class="tb"><span class="dots"><i></i><i></i><i></i></span><span data-fr="Confidentialité et sécurité">Privacy &amp; Security</span></div>
+          <div class="body">
+            <div class="grp" data-fr="Sécurité">Security</div>
+            <div class="box">
+              <div class="row"><span class="muted" data-fr="Autoriser les applications téléchargées depuis">Allow applications from</span><span class="muted">App Store &amp; …</span></div>
+              <div class="row"><span data-fr="« Clawdping » a été bloqué afin de protéger votre Mac.">"Clawdping" was blocked to protect your Mac.</span><span class="btn hl" data-fr="Ouvrir quand même">Open Anyway</span></div>
+            </div>
+          </div>
+        </div>
+        <p class="why" data-fr="<b>Pourquoi cet avertissement ?</b> Le faire disparaître coûte 99 $/an à Apple. Clawdping est gratuit, donc pas signé par Apple. Le code est public, et tu peux le compiler toi-même.">
+          <b>Why the warning?</b> Making it go away costs $99/year in Apple fees. Clawdping is free, so it isn't signed by Apple. The code is public, and you can build it yourself.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>FAQ</h2>
+    <details><summary data-fr="Qu'est-ce que ça modifie sur mon Mac ?">What does it change on my Mac?</summary>
+      <p data-fr="Elle ajoute des hooks dans <code>~/.claude/settings.json</code> (après une sauvegarde) et un petit programme dans <code>~/.clawdping</code>. Ce programme écrit l'état de chaque session dans un fichier local, que l'app lit. C'est tout.">It adds hooks to <code>~/.claude/settings.json</code> (after a backup) and a small program in <code>~/.clawdping</code>. That program writes each session's state to a local file that the app reads. That's it.</p></details>
+    <details><summary data-fr="Est-ce que ça ralentit Claude Code ?">Does it slow Claude Code down?</summary>
+      <p data-fr="Non. Le hook prend environ 6 ms, ne bloque jamais Claude et ne renvoie rien.">No. The hook takes about 6 ms, never blocks Claude and outputs nothing.</p></details>
+    <details><summary data-fr="Ça suit quelles sessions ?">Which sessions does it track?</summary>
+      <p data-fr="Toutes les sessions locales : l'app Claude et le terminal, tous projets confondus. Pas les sessions cloud ni SSH.">Every local session: the Claude app and the terminal, across all projects. Not cloud or SSH sessions.</p></details>
+    <details><summary data-fr="Comment la désinstaller ?">How do I uninstall it?</summary>
+      <p data-fr="Clic droit sur Clawd → <b>Désinstaller les hooks…</b>, puis quitte l'app et mets-la à la corbeille.">Right click Clawd → <b>Uninstall hooks…</b>, then quit the app and move it to the Trash.</p></details>
+    <details><summary data-fr="C'est officiel ?">Is this official?</summary>
+      <p data-fr="Non. Clawdping est un projet indépendant et gratuit, non affilié à Anthropic.">No. Clawdping is a free, independent project, not affiliated with Anthropic.</p></details>
+  </section>
+
+  <div class="final">
+    <span class="mini-wrap" id="finalMascot"></span>
+    <h2 data-fr="Laisse Clawd surveiller.">Let Clawd keep watch.</h2>
+    <p class="intro" style="margin: 0 auto 30px" data-fr="Gratuit, open source, et 100 % sur ton Mac.">Free, open source, and 100% on your Mac.</p>
+    <a class="pill light" href="https://github.com/Akfavo/clawdping/releases/latest/download/Clawdping.dmg" data-fr="Télécharger pour macOS">Download for macOS</a>
+  </div>
+
+  <footer data-fr="Clawdping · MIT · <a href='https://github.com/Akfavo/clawdping'>GitHub</a><br>Projet indépendant, non affilié à Anthropic. Claude et Clawd appartiennent à Anthropic.">
+    Clawdping · MIT · <a href="https://github.com/Akfavo/clawdping">GitHub</a><br>Independent project, not affiliated with Anthropic. Claude and Clawd belong to Anthropic.
+  </footer>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- Mascotte : même grille que l'app (18 × 5, pixels 1:2) ----------
+const cell = (x, y) => `M${x} ${y * 2}h1v2h-1z`;
+const rows = r => r.map((cols, y) => cols.map(x => cell(x, y)).join("")).join("");
+const legs = cols => cols.map(x => cell(x, 4)).join("");
+const LEGS_A = [4, 6, 11, 13], LEGS_B = [3, 5, 12, 14];
+const BODY_HOLES = [range(3, 14), [3, 4, 6, 7, 8, 9, 10, 11, 13, 14], range(1, 16), range(3, 14)];
+const BODY_FULL = [range(3, 14), range(3, 14), range(2, 15), range(3, 14)]; // yeux et bras dessinés à part
+
+function mini(state) {
+  const c = state === "idle" ? "rgba(217,119,87,.5)" : "#d97757";
+  const badge = state === "needs" ? '<i class="mb red">!</i>' : state === "done" ? '<i class="mb green">1</i>' : "";
+  return `<span class="mini-wrap"><svg class="mini${state === "think" ? " walk" : ""}" viewBox="0 0 18 10" shape-rendering="crispEdges">` +
+    `<path fill="${c}" d="${rows(BODY_HOLES)}"/><path class="la" fill="${c}" d="${legs(LEGS_A)}"/><path class="lb" fill="${c}" d="${legs(LEGS_B)}"/></svg>${badge}</span>`;
+}
+$("#navMascot").outerHTML = mini("think");
+$("#finalMascot").outerHTML = mini("done");
+document.querySelectorAll("[data-mini]").forEach(el => el.insertAdjacentHTML("afterbegin", mini(el.dataset.mini)));
+
+$("#big").innerHTML = `
+  <defs>
+    <radialGradient id="lit" gradientUnits="userSpaceOnUse" cx="9" cy="0" r="15">
+      <stop offset="0" stop-color="#ffd3bd"/><stop offset=".3" stop-color="#ee926f"/>
+      <stop offset=".72" stop-color="#d97757"/><stop offset="1" stop-color="#9a4630"/>
+    </radialGradient>
+    <clipPath id="ceL"><rect x="5" y="2" width="1" height="2"/></clipPath>
+    <clipPath id="ceR"><rect x="12" y="2" width="1" height="2"/></clipPath>
+  </defs>
+  <g fill="url(#lit)">
+    <path d="${rows(BODY_FULL)}"/>
+    <rect id="armL" x="1" y="4" width="1" height="2"/>
+    <rect id="armR" x="16" y="4" width="1" height="2"/>
+    <path id="legA" d="${legs(LEGS_A)}"/>
+    <path id="legB" d="${legs(LEGS_B)}" visibility="hidden"/>
+  </g>
+  <rect id="eyeL" clip-path="url(#ceL)" x="5" y="2" width="1" height="2" fill="#140c0a"/>
+  <rect id="eyeR" clip-path="url(#ceR)" x="12" y="2" width="1" height="2" fill="#140c0a"/>`;
+
+// ---------- Langue ----------
+const T = {
+  en: { think: "Thinking", needs: "Needs you", done: "Done", copy: "Copy", copied: "Copied", on: "Sound on", off: "Sound off",
+        task: "Refactor the auth flow", perm: "Permission: Bash", review: "12 min · ready to review" },
+  fr: { think: "Réflexion", needs: "T'attend", done: "Terminé", copy: "Copier", copied: "Copié", on: "Son activé", off: "Son coupé",
+        task: "Refactor de la connexion", perm: "Autorisation : Bash", review: "12 min · prêt à relire" },
+};
+let lang = (localStorage.getItem("lang") || navigator.language || "en").startsWith("fr") ? "fr" : "en";
+let soundOn = false, lastState = null, redraw = true;
+const soundChoice = () => localStorage.getItem("sound"); // "on" / "off" si le visiteur a choisi
+const originals = new Map();
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-fr]").forEach(el => {
+    if (!originals.has(el)) originals.set(el, el.innerHTML);
+    el.innerHTML = lang === "fr" ? el.dataset.fr : originals.get(el);
+  });
+  $("#lang").textContent = lang === "fr" ? "EN" : "FR";
+  document.querySelectorAll(".copy").forEach(b => b.textContent = T[lang].copy);
+  $("#soundTxt").textContent = soundOn ? T[lang].on : T[lang].off;
+  redraw = true; // réécrit les cartes dans la nouvelle langue, sans effet de changement d'état
+  document.documentElement.classList.remove("i18n-wait");
+}
+let swapping = null;
+$("#lang").onclick = () => {
+  lang = lang === "fr" ? "en" : "fr"; localStorage.setItem("lang", lang);
+  if (reduce) return applyLang();
+  // fondu court : les textes s'effacent, changent, puis reviennent
+  const root = document.documentElement;
+  root.classList.add("lang-swap");
+  clearTimeout(swapping);
+  swapping = setTimeout(() => { applyLang(); setTimeout(() => root.classList.remove("lang-swap"), 20); }, 160);
+};
+
+// ---------- Sons ----------
+const sounds = {};
+["done", "waiting", "error"].forEach(k => { sounds[k] = new Audio(`clawd-${k}.wav`); sounds[k].preload = "auto"; });
+function play(k) { const a = sounds[k]; a.currentTime = 0; a.play().catch(() => {}); }
+function setSound(on) {
+  soundOn = on; $("#sound").classList.toggle("on", on); $("#sound").setAttribute("aria-pressed", on);
+  $("#wave").setAttribute("opacity", on ? "1" : ".35");
+  $("#soundTxt").textContent = on ? T[lang].on : T[lang].off;
+}
+function stopAll() { Object.values(sounds).forEach(a => { a.pause(); a.currentTime = 0; }); }
+$("#sound").onclick = () => {
+  setSound(!soundOn);
+  localStorage.setItem("sound", soundOn ? "on" : "off");
+  if (soundOn) play("waiting"); else stopAll();
+};
+document.querySelectorAll("[data-sound]").forEach(b => b.onclick = () => play(b.dataset.sound));
+applyLang();
+
+// ---------- Ciel étoilé (pixels carrés) ----------
+const hero = $("#hero"), cv = $("#stars"), g = cv.getContext("2d");
+let W = 0, H = 0, stars = [];
+function sizeStars() {
+  const r = hero.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+  W = r.width; H = r.height;
+  cv.width = W * d; cv.height = H * d; cv.style.width = W + "px"; cv.style.height = H + "px";
+  g.setTransform(d, 0, 0, d, 0, 0);
+  stars = Array.from({ length: Math.round(W * H / 9000) }, () => ({ x: Math.random() * W, y: Math.random() * H * .8, z: Math.random(), p: Math.random() * 6.3 }));
+}
+function drawStars(t, ox, oy) {
+  g.clearRect(0, 0, W, H);
+  for (const s of stars) {
+    const tw = reduce ? 1 : .6 + .4 * Math.sin(t / 700 * (.4 + s.z) + s.p);
+    g.fillStyle = `rgba(255,238,228,${(.18 + .6 * s.z) * tw})`;
+    const sz = s.z > .88 ? 2 : 1;
+    g.fillRect(Math.round(s.x - ox * s.z * 24), Math.round(s.y - oy * s.z * 16), sz, sz);
+  }
+}
+sizeStars(); addEventListener("resize", sizeStars);
+
+// ---------- Curseur ----------
+let mx = innerWidth / 2, my = innerHeight / 2, lastMove = -1e9, speed = 0, hovering = false, waveUntil = 0;
+addEventListener("pointermove", e => {
+  speed = Math.min(80, speed + Math.hypot(e.clientX - mx, e.clientY - my) * .25);
+  mx = e.clientX; my = e.clientY; lastMove = performance.now();
+}, { passive: true });
+const clawd = $("#clawd");
+clawd.addEventListener("pointerenter", () => { hovering = true; waveUntil = performance.now() + 1400; });
+clawd.addEventListener("pointerleave", () => hovering = false);
+
+let jumpStart = 0, jumpH = 0, jumpDur = 0, jumpsLeft = 0, flash = 0;
+function jump(h, dur, times = 1) { if (reduce) return; jumpStart = performance.now(); jumpH = h; jumpDur = dur; jumpsLeft = times - 1; }
+clawd.addEventListener("click", () => {
+  // Premier clic : active le son. Si le visiteur l'a coupé lui-même, Clawd reste muet.
+  if (!soundOn && soundChoice() !== "off") { setSound(true); localStorage.setItem("sound", "on"); }
+  if (soundOn) play("done");
+  jump(70, 560); flash = performance.now() + 1500;
+});
+
+// ---------- Démo : réflexion → t'attend → réflexion → terminé ----------
+const CYCLE = 15000, t0 = performance.now();
+let lastSec = -1;
+function demoState(e) {
+  if (e < 5000) return "think";
+  if (e < 8500) return "needs";
+  if (e < 11500) return "think2";
+  return "done";
+}
+const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+function setBadge(st) {
+  const b = $("#badge");
+  b.className = "badge" + (st === "needs" ? " red on" : st === "done" ? " green on" : "");
+  b.textContent = st === "needs" ? "!" : st === "done" ? "1" : "";
+}
+function renderDemo(t) {
+  const e = (t - t0) % CYCLE, st = demoState(e), sec = Math.floor(e / 1000), L = T[lang];
+  if (st === lastState && sec === lastSec && !redraw) return st;
+  const changed = st !== lastState;
+  lastState = st; lastSec = sec; redraw = false;
+  $("#lPill").innerHTML = mini(st === "think2" ? "think" : st) + `<span>${
+    st === "think" ? `${L.think} · ${4 + Math.floor(sec / 2)}m` : st === "needs" ? L.needs : st === "think2" ? `Bash · ${sec - 7}m` : L.done}</span>`;
+  const num = $("#rNum"), task = $("#rTask"), bar = $("#rBar");
+  if (st === "needs") { num.textContent = L.needs; num.style.color = "#ff8a80"; task.textContent = L.perm; bar.style.background = "var(--red)"; }
+  else if (st === "done") { num.textContent = L.done + " ✓"; num.style.color = "#7ee29a"; task.textContent = L.review; bar.style.width = "100%"; bar.style.background = "var(--green)"; }
+  else {
+    num.textContent = mmss(st === "think" ? 252 + sec : 257 + sec - 8); num.style.color = ""; task.textContent = L.task; bar.style.background = "#fff";
+    bar.style.width = st === "think" ? `${15 + sec * 11}%` : `${70 + (sec - 8) * 8}%`;
+  }
+  if (changed) {
+    setBadge(st);
+    if (st === "needs" && soundOn) play("waiting");
+    if (st === "done") { jump(26, 300, 2); if (soundOn) play("done"); }
+  }
+  return st;
+}
+
+// ---------- Boucle d'animation (s'arrête quand le hero n'est plus visible) ----------
+const tilt = $("#tilt"), shadow = $("#shadow"), lit = $("#lit");
+const eyeL = $("#eyeL"), eyeR = $("#eyeR"), armL = $("#armL"), armR = $("#armR"), legA = $("#legA"), legB = $("#legB");
+const cards = [...document.querySelectorAll(".glass")];
+const s = { ry: 0, rx: 0, tx: 0, ex: 0, ey: 0, lx: 9, ly: 0, px: 0, py: 0, sc: 1 };
+let legFrame = 0, nextStep = 0, blinkAt = performance.now() + 2500, running = false;
+
+function frame(t) {
+  if (!running) return;
+  const st = renderDemo(t);
+  const r = clawd.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height * .35;
+  let tx = mx, ty = my;
+  if (t - lastMove > 3000) { tx = cx + Math.sin(t / 1900) * 320; ty = cy + Math.sin(t / 2700) * 140 - 60; } // regarde autour tout seul
+  const dx = tx - cx, dy = ty - cy, dist = Math.hypot(dx, dy) || 1;
+  const nx = clamp(dx / 650), ny = clamp(dy / 420), reach = Math.min(dist / 220, 1);
+  const k = .11;
+  s.ry = lerp(s.ry, nx * 24, k); s.rx = lerp(s.rx, -ny * 16, k); s.tx = lerp(s.tx, nx * 16, k);
+  s.ex = lerp(s.ex, dx / dist * reach * .42, .22); s.ey = lerp(s.ey, dy / dist * reach * .62, .22);
+  s.lx = lerp(s.lx, 9 + nx * 11, k); s.ly = lerp(s.ly, 1 + ny * 9, k);
+  s.px = lerp(s.px, clamp((mx - innerWidth / 2) / innerWidth), .06); s.py = lerp(s.py, clamp((my - innerHeight / 2) / innerHeight), .06);
+  s.sc = lerp(s.sc, dist < 200 || hovering ? 1.06 : 1, .1);
+
+  // yeux + clignement
+  let lid = 1;
+  if (t > blinkAt) { lid = .2; if (t > blinkAt + 130) blinkAt = t + 2200 + Math.random() * 3200; }
+  const h = 2 * lid, ey = 2 + s.ey + (2 - h) / 2;
+  eyeL.setAttribute("x", 5 + s.ex); eyeL.setAttribute("y", ey); eyeL.setAttribute("height", h);
+  eyeR.setAttribute("x", 12 + s.ex); eyeR.setAttribute("y", ey); eyeR.setAttribute("height", h);
+  lit.setAttribute("cx", s.lx.toFixed(2)); lit.setAttribute("cy", s.ly.toFixed(2));
+
+  // pattes : marche pendant la réflexion, trottine quand la souris bouge vite
+  speed *= .9;
+  const walking = !reduce && (st === "think" || st === "think2" || speed > 6);
+  if (walking && t > nextStep) { legFrame ^= 1; nextStep = t + (speed > 6 ? 110 : 420); }
+  if (!walking) legFrame = 0;
+  legA.setAttribute("visibility", legFrame ? "hidden" : "visible");
+  legB.setAttribute("visibility", legFrame ? "visible" : "hidden");
+
+  // bras : coucou au survol, main levée qui s'agite quand Claude attend
+  const waving = hovering || t < waveUntil;
+  armL.setAttribute("y", waving && Math.floor(t / 170) % 2 ? 2 : 4);
+  const up = st === "needs", alt = Math.floor(t / 300) % 2;
+  armR.setAttribute("y", up ? (alt ? 2 : 0) : 4);
+  armR.setAttribute("height", up ? (alt ? 2 : 4) : 2);
+
+  // saut
+  let jy = 0;
+  if (jumpStart) {
+    const p = (t - jumpStart) / jumpDur;
+    if (p >= 1) { if (jumpsLeft-- > 0) jumpStart = t; else jumpStart = 0; }
+    else jy = -Math.sin(Math.PI * p) * jumpH;
+  }
+  const bob = walking && !reduce ? (legFrame ? -2 : 0) : 0;
+  tilt.style.transform = `translate3d(${s.tx.toFixed(1)}px, ${(jy + bob).toFixed(1)}px, 0) rotateX(${s.rx.toFixed(2)}deg) rotateY(${s.ry.toFixed(2)}deg) scale(${s.sc.toFixed(3)})`;
+  const lift = Math.min(-jy / 80, 1);
+  shadow.style.transform = `translateX(${s.tx.toFixed(1)}px) scale(${(1 - lift * .45).toFixed(3)})`;
+  shadow.style.opacity = (1 - lift * .6).toFixed(2);
+
+  // pastille « +1 » après un clic
+  if (flash && t < flash) { const b = $("#badge"); if (!b.classList.contains("on")) { b.className = "badge green on"; b.textContent = "+1"; } }
+  else if (flash) { flash = 0; setBadge(lastState); }
+
+  cards.forEach(c => { const d = +c.dataset.depth; c.style.transform = `translate3d(${(-s.px * d * 14).toFixed(1)}px, ${(-s.py * d * 10).toFixed(1)}px, 0)`; });
+  drawStars(t, s.px, s.py);
+  requestAnimationFrame(frame);
+}
+new IntersectionObserver(([e]) => {
+  const was = running; running = e.isIntersecting;
+  if (running && !was) requestAnimationFrame(frame);
+}).observe(hero);
+
+// ---------- Copier ----------
+document.querySelectorAll(".copy").forEach(b => b.onclick = () => {
+  navigator.clipboard.writeText(b.parentElement.querySelector(".cmd").textContent);
+  b.textContent = T[lang].copied; setTimeout(() => b.textContent = T[lang].copy, 1500);
+});
+</script>
+</body>
+</html>
